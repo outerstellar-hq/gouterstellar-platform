@@ -225,6 +225,17 @@ The shared shell is parsed after consumer templates, so consumers cannot
 replace its reserved definitions. Product pages, handlers, data, routes, and
 CSS remain in the consumer.
 
+### HTMX fragments
+
+The shell loads consumer-served scripts deferred in the head through
+`Shell.Scripts`, for example an htmx build the application vendors and mounts.
+Each script path must be same-origin. The library ships no JavaScript.
+
+`web.IsHTMXRequest` reports whether a request came from htmx. Handlers that
+answer htmx with a fragment and other clients with a full page must send
+`Vary: HX-Request` on both responses. Render the fragment with
+`Renderer.ExecuteTemplate`, which only renders consumer-owned template names.
+
 ## Internationalization
 
 ```go
