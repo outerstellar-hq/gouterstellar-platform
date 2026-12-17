@@ -15,6 +15,10 @@ type Shell struct {
 	BrandURL        string
 	BodyClass       string
 	Stylesheets     []string
+	// Scripts are same-origin classic script URLs, such as an htmx build. They
+	// load deferred, in order, in the shared head. The application serves
+	// them and owns their content.
+	Scripts []string
 	// Favicon is a same-origin icon URL rendered as <link rel="icon"> in the
 	// shared head; empty emits no link. The application serves the file and
 	// owns its content type and versioning.
@@ -182,6 +186,11 @@ func (s Shell) Validate() error {
 	}
 	for _, stylesheet := range s.Stylesheets {
 		if err := validateSameOriginPath("stylesheet", stylesheet, false); err != nil {
+			return err
+		}
+	}
+	for _, script := range s.Scripts {
+		if err := validateSameOriginPath("script", script, false); err != nil {
 			return err
 		}
 	}
