@@ -8,13 +8,21 @@ import (
 
 // Shell contains application-neutral chrome data for one rendered page.
 type Shell struct {
-	Language           string
-	Title              string
-	ProductName        string
-	ProductSubtitle    string
-	BrandURL           string
-	BodyClass          string
-	Stylesheets        []string
+	Language        string
+	Title           string
+	ProductName     string
+	ProductSubtitle string
+	BrandURL        string
+	BodyClass       string
+	Stylesheets     []string
+	// Scripts are same-origin classic script URLs, such as an htmx build. They
+	// load deferred, in order, in the shared head. The application serves
+	// them and owns their content.
+	Scripts []string
+	// Favicon is a same-origin icon URL rendered as <link rel="icon"> in the
+	// shared head; empty emits no link. The application serves the file and
+	// owns its content type and versioning.
+	Favicon            string
 	AutoRefreshSeconds int
 	Status             *Status
 	Navigation         []NavigationGroup
@@ -22,6 +30,42 @@ type Shell struct {
 	Labels             ShellLabels
 	Header             Header
 	Footer             Footer
+	Alpha              bool
+	// Layout places the primary navigation; the zero value is the sidebar.
+	Layout Layout
+}
+
+// Layout is where the shell places the brand and the primary navigation.
+type Layout string
+
+const (
+	// LayoutSidebar is a column beside the page listing every group's
+	// links (body class layout-sidebar). It is the zero value.
+	LayoutSidebar Layout = ""
+	// LayoutTopbar is a bar above the page (body class layout-topbar). Each
+	// navigation group is a menu: its label (a link to the group's URL, or
+	// a button without one) and a panel (.nav-menu-panel) holding its links
+	// with their descriptions. The active group's links are also listed in
+	// a sidebar beside the page (.app-subnav), so moving between the pages
+	// of one section never goes through the top bar.
+	// The shell ships no script; the application's stylesheet opens the
+	// panel, for example on .nav-menu:hover and .nav-menu:focus-within, so
+	// a pointer, a tap (which focuses the button) and Tab all reach it.
+	LayoutTopbar Layout = "topbar"
+)
+
+// Topbar reports whether the shell renders the top-bar layout.
+func (s Shell) Topbar() bool { return s.Layout == LayoutTopbar }
+
+// Section is the reader's navigation group, the first active one, which
+// the top-bar layout lists in its sidebar; nil when no group is active.
+func (s Shell) Section() *NavigationGroup {
+	for i := range s.Navigation {
+		if s.Navigation[i].Active() {
+			return &s.Navigation[i]
+		}
+	}
+	return nil
 }
 
 // ShellLabels contains consumer-localizable text owned by the shared chrome.
@@ -58,11 +102,35 @@ type NavigationGroup struct {
 	Collapsible bool
 	Count       string
 	Items       []NavigationItem
+	// URL makes the group's top-bar label a link (usually to its first
+	// page); without it the label is a button that only opens the menu.
+	URL string
+	// Current marks the group as the reader's section when no item is the
+	// current page, such as a drill-down page beneath one of its entries.
+	Current bool
+}
+
+// Active reports whether the group is the reader's section: it is Current
+// or holds the current page. A top-bar menu marks it, and the top-bar layout
+// lists its items in the sidebar.
+func (g NavigationGroup) Active() bool {
+	if g.Current {
+		return true
+	}
+	for _, item := range g.Items {
+		if item.hasActive() {
+			return true
+		}
+	}
+	return false
 }
 
 type NavigationItem struct {
-	Label          string
-	URL            string
+	Label string
+	URL   string
+	// Description is one line shown under the label in a top-bar menu
+	// panel; the sidebar does not render it.
+	Description    string
 	Class          string
 	Code           string
 	Count          string
@@ -87,7 +155,17 @@ type HiddenField struct{ Name, Value string }
 
 type (
 	Header struct{ Context, Title, Status string }
-	Footer struct{ Primary, Secondary string }
+	Footer struct {
+		Primary, Secondary string
+		Links              []FooterLink
+	}
+
+	// FooterLink is one footer navigation entry.
+	FooterLink struct {
+		Label    string
+		URL      string
+		External bool // opens in a new tab
+	}
 )
 
 func (s Shell) Validate() error {
@@ -100,6 +178,9 @@ func (s Shell) Validate() error {
 	if s.AutoRefreshSeconds < 0 {
 		return fmt.Errorf("UI shell refresh interval must not be negative")
 	}
+	if s.Layout != LayoutSidebar && s.Layout != LayoutTopbar {
+		return fmt.Errorf("UI shell layout %q is unknown", s.Layout)
+	}
 	if err := validateSameOriginPath("brand", s.BrandURL, true); err != nil {
 		return err
 	}
@@ -107,6 +188,14 @@ func (s Shell) Validate() error {
 		if err := validateSameOriginPath("stylesheet", stylesheet, false); err != nil {
 			return err
 		}
+	}
+	for _, script := range s.Scripts {
+		if err := validateSameOriginPath("script", script, false); err != nil {
+			return err
+		}
+	}
+	if err := validateSameOriginPath("favicon", s.Favicon, true); err != nil {
+		return err
 	}
 	if s.User != nil {
 		if err := validateSameOriginPath("avatar", s.User.AvatarURL, true); err != nil {
@@ -125,6 +214,9 @@ func (s Shell) Validate() error {
 		}
 	}
 	for _, group := range s.Navigation {
+		if err := validateSameOriginPath("navigation group", group.URL, true); err != nil {
+			return err
+		}
 		for _, item := range group.Items {
 			if err := validateNavigationItem(item); err != nil {
 				return err
@@ -132,6 +224,18 @@ func (s Shell) Validate() error {
 		}
 	}
 	return nil
+}
+
+func (item NavigationItem) hasActive() bool {
+	if item.Active {
+		return true
+	}
+	for _, child := range item.Children {
+		if child.hasActive() {
+			return true
+		}
+	}
+	return false
 }
 
 func validateNavigationItem(item NavigationItem) error {
