@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"strings"
@@ -33,6 +34,31 @@ type Shell struct {
 	Alpha              bool
 	// Layout places the primary navigation; the zero value is the sidebar.
 	Layout Layout
+	// Meta describes the page to search engines, link previews and assistants
+	// in the shared head; the zero value emits nothing.
+	Meta Meta
+}
+
+// Meta is the page description the shared head publishes for search engines,
+// link previews and assistants. Open Graph and Twitter card tags are emitted
+// when Description or CanonicalURL is set; og:title is the shell title and
+// og:site_name the product name.
+type Meta struct {
+	// Description summarizes the page: <meta name="description"> and og:description.
+	Description string
+	// CanonicalURL is the page's preferred absolute http(s) URL:
+	// <link rel="canonical"> and og:url.
+	CanonicalURL string
+	// Robots is a meta robots directive such as "noindex, follow"; empty emits none.
+	Robots string
+	// Type is the Open Graph type, such as "article"; empty means "website".
+	Type string
+	// ImageURL is an absolute http(s) preview image: og:image and a large
+	// Twitter card.
+	ImageURL string
+	// StructuredData holds JSON-LD objects; each is marshaled into its own
+	// <script type="application/ld+json"> block.
+	StructuredData []any
 }
 
 // Layout is where the shell places the brand and the primary navigation.
@@ -222,6 +248,33 @@ func (s Shell) Validate() error {
 				return err
 			}
 		}
+	}
+	return s.Meta.validate()
+}
+
+func (m Meta) validate() error {
+	if err := validateAbsoluteHTTPURL("canonical", m.CanonicalURL); err != nil {
+		return err
+	}
+	if err := validateAbsoluteHTTPURL("preview image", m.ImageURL); err != nil {
+		return err
+	}
+	for i, data := range m.StructuredData {
+		if _, err := json.Marshal(data); err != nil {
+			return fmt.Errorf("UI shell structured data %d is not JSON: %w", i, err)
+		}
+	}
+	return nil
+}
+
+// validateAbsoluteHTTPURL accepts an empty value or an absolute http(s) URL with a host.
+func validateAbsoluteHTTPURL(kind, value string) error {
+	if value == "" {
+		return nil
+	}
+	parsed, err := url.Parse(value)
+	if err != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.Host == "" {
+		return fmt.Errorf("UI shell %s URL must be an absolute http(s) URL", kind)
 	}
 	return nil
 }

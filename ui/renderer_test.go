@@ -268,3 +268,91 @@ func TestShellRejectsCrossOriginGroupURL(t *testing.T) {
 		t.Fatal("expected cross-origin group URL error")
 	}
 }
+
+func renderMeta(t *testing.T, meta Meta) string {
+	t.Helper()
+	renderer, err := NewRenderer(Options{
+		Templates: fstest.MapFS{"page.html": &fstest.MapFile{Data: []byte(`{{define "application-content"}}content{{end}}`)}},
+		Patterns:  []string{"*.html"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rendered bytes.Buffer
+	if err := renderer.Render(&rendered, Shell{Title: "Fast editors", ProductName: "Example", Meta: meta}, nil); err != nil {
+		t.Fatal(err)
+	}
+	head, _, _ := strings.Cut(rendered.String(), "</head>")
+	return head
+}
+
+func TestShellPublishesPageMetaInHead(t *testing.T) {
+	head := renderMeta(t, Meta{
+		Description:  `Editors that start in "milliseconds" & stay <small>`,
+		CanonicalURL: "https://example.com/editors",
+		Robots:       "noindex, follow",
+		Type:         "article",
+		ImageURL:     "https://example.com/card.png",
+		StructuredData: []any{map[string]any{
+			"@context": "https://schema.org", "@type": "WebSite", "name": "Example </script><script>alert(1)</script>",
+		}},
+	})
+	for _, want := range []string{
+		`<meta name="description" content="Editors that start in &#34;milliseconds&#34; &amp; stay &lt;small&gt;">`,
+		`<meta name="robots" content="noindex, follow">`,
+		`<link rel="canonical" href="https://example.com/editors">`,
+		`<meta property="og:type" content="article">`,
+		`<meta property="og:title" content="Fast editors">`,
+		`<meta property="og:site_name" content="Example">`,
+		`<meta property="og:url" content="https://example.com/editors">`,
+		`<meta property="og:image" content="https://example.com/card.png">`,
+		`<meta name="twitter:card" content="summary_large_image">`,
+		`<script type="application/ld+json">`,
+		`"@type":"WebSite"`,
+	} {
+		if !strings.Contains(head, want) {
+			t.Errorf("head is missing %s\n%s", want, head)
+		}
+	}
+	if strings.Contains(head, "</script><script>alert(1)") {
+		t.Fatalf("structured data was not escaped:\n%s", head)
+	}
+}
+
+func TestShellDefaultsOpenGraphTypeAndCard(t *testing.T) {
+	head := renderMeta(t, Meta{Description: "About the example"})
+	for _, want := range []string{`<meta property="og:type" content="website">`, `<meta name="twitter:card" content="summary">`} {
+		if !strings.Contains(head, want) {
+			t.Errorf("head is missing %s\n%s", want, head)
+		}
+	}
+	for _, unwanted := range []string{`rel="canonical"`, `og:url`, `og:image`, `name="robots"`, `ld+json`} {
+		if strings.Contains(head, unwanted) {
+			t.Errorf("head has %s although it was not set\n%s", unwanted, head)
+		}
+	}
+}
+
+func TestShellOmitsMetaByDefault(t *testing.T) {
+	head := renderMeta(t, Meta{})
+	for _, unwanted := range []string{`name="description"`, `og:`, `twitter:`, `rel="canonical"`, `ld+json`} {
+		if strings.Contains(head, unwanted) {
+			t.Errorf("zero Meta emitted %s\n%s", unwanted, head)
+		}
+	}
+}
+
+func TestShellRejectsInvalidMeta(t *testing.T) {
+	for name, meta := range map[string]Meta{
+		"relative canonical": {CanonicalURL: "/editors"},
+		"script canonical":   {CanonicalURL: "javascript:alert(1)"},
+		"hostless image":     {ImageURL: "https:///card.png"},
+		"unmarshalable data": {StructuredData: []any{func() {}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := (Shell{Title: "Example", ProductName: "Example", Meta: meta}).Validate(); err == nil {
+				t.Fatal("expected invalid meta error")
+			}
+		})
+	}
+}

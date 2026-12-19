@@ -225,6 +225,31 @@ The shared shell is parsed after consumer templates, so consumers cannot
 replace its reserved definitions. Product pages, handlers, data, routes, and
 CSS remain in the consumer.
 
+### Page metadata
+
+`Shell.Meta` publishes the page to search engines, link previews and
+assistants. The zero value emits nothing.
+
+```go
+shell.Meta = ui.Meta{
+    Description:  "Native editors that start in milliseconds.",
+    CanonicalURL: "https://example.com/editors",
+    StructuredData: []any{map[string]any{
+        "@context": "https://schema.org",
+        "@type":    "CollectionPage",
+        "name":     "Editors",
+    }},
+}
+```
+
+The head then carries `<meta name="description">`, `<link rel="canonical">`,
+Open Graph and Twitter card tags (og:title is the shell title, og:site_name the
+product name) and one `<script type="application/ld+json">` per structured-data
+object. `Robots` adds a meta robots directive, `Type` sets og:type (default
+`website`) and `ImageURL` adds og:image with a large card. Canonical and image
+URLs must be absolute http(s) URLs, and every structured-data value must
+marshal to JSON.
+
 ### HTMX fragments
 
 The shell loads consumer-served scripts deferred in the head through
