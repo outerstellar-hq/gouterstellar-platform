@@ -13,6 +13,8 @@ require (
 	github.com/magiconair/properties v1.18.11
 	github.com/natefinch/atomic v1.0.1
 	github.com/pquerna/otp v1.5.0
+	github.com/sony/gobreaker/v2 v2.4.0
+	github.com/wneessen/go-mail v0.8.2
 	go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc v0.70.0
 	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.70.0
 	go.opentelemetry.io/otel v1.48.0

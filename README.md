@@ -13,6 +13,7 @@ product schema, deployment image, product assets, or in-tree plugins.
 | `group` | group creation and join/leave rules | Go standard library; consumer-owned store |
 | `faq` | bounded question-and-answer entries, draft/publish writes, published search | Go standard library; consumer-owned store |
 | `durablefile` | complete, crash-resistant file replacement with explicit Unix modes | `natefinch/atomic`, Go standard library |
+| `mail` | SMTP transactional email with explicit TLS policy, bounded message validation, and a circuit breaker | `wneessen/go-mail`, `sony/gobreaker` |
 | `web` | masked CSRF tokens, strict bounded JSON, CSP nonces, security headers, body limits, sensitive-response caching | `gorilla/csrf`, `net/http` |
 | `ui` | shared server-rendered application shell and composition contract | `html/template`, `embed` |
 | `i18n` | application-owned Java `.properties` catalog loading and lookup | `magiconair/properties` |
@@ -315,6 +316,60 @@ wait on one process-wide replacement lock.
 Use `durablefile.Replace` when a consumer must determine the final destination
 only after it has finished producing a temporary file, such as a content-hash
 cache. Source and destination must be on the same filesystem.
+
+## Transactional email
+
+`mail.NewSMTP` validates the connection configuration and returns a `Sender`
+backed by `wneessen/go-mail`; it does not connect until the first `Send`.
+STARTTLS is required by default. `mail.TLSOpportunistic` falls back to
+plaintext when the server does not offer STARTTLS, and `mail.TLSNone` disables
+TLS for local capture servers such as Mailpit. When a username is configured,
+the sender negotiates a supported SASL mechanism (PLAIN or LOGIN preferred,
+with auto-discovery as fallback); plaintext authentication mechanisms are
+refused unless the connection is encrypted. An empty host is rejected: a
+consumer that wants delivery disabled uses `mail.Discard{}` instead.
+
+```go
+sender, err := mail.NewSMTP(mail.Config{
+    Host:     "smtp.example.com",
+    Port:     587,
+    Username: "user",
+    Password: "secret",
+    From:     "Example <noreply@example.com>",
+})
+if err != nil {
+    return err
+}
+resilient, err := mail.NewResilient(sender, mail.BreakerConfig{Logger: logger})
+if err != nil {
+    return err
+}
+err = resilient.Send(ctx, mail.Message{
+    To:      []string{"person@example.com"},
+    Subject: "Reset your password",
+    Text:    "Open https://example.com/reset/... to choose a new password.",
+    HTML:    `<p>Open <a href="https://example.com/reset/...">this link</a> to choose a new password.</p>`,
+})
+```
+
+Every `Send` rejects invalid policy input with `mail.ErrInvalid`: at least one
+recipient and at most `mail.MaxRecipients` (50); parseable RFC 5322 addresses
+with a domain and no control characters (so headers or SMTP commands cannot be
+injected through a subject, sender, or recipient); a non-empty subject of at
+most `mail.MaxSubjectRunes` (300) characters and no control characters; at
+least one of `Text` or `HTML`; and a combined `Text`/`HTML` size of at most
+`mail.MaxBodyBytes` (1 MiB). When both bodies are set the message carries them
+as `multipart/alternative`. Delivery is bounded by the smaller of the caller's
+context deadline and `Config.Timeout` (10 seconds by default).
+
+`mail.NewResilient` wraps a sender with a circuit breaker. It opens after at
+least `WindowSize` (10) calls in a closed period when the failure rate reaches
+`FailureRate` (0.5), waits `OpenTimeout` (60 seconds) before allowing up to
+`HalfOpenRequests` (3) probes, and closes again on a successful probe. Calls
+rejected while the breaker is open are logged and dropped without an error, so
+an SMTP outage cannot cascade into request failures; real delivery errors are
+returned and counted. Applications own message content, templates, sender
+addresses, and when to send.
 
 ## Embedded migrations and tracing
 
