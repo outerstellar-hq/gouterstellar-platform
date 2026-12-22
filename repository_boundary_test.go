@@ -18,10 +18,10 @@ var (
 	allowedRootEntries = []string{
 		".github", ".gitignore", ".golangci-lint.yml",
 		"AGENTS.md", "LICENSE", "README.md", "auth", "docs", "durablefile", "faq", "go.mod", "go.sum",
-		"group", "i18n", "member", "migration", "observability", "repository_boundary_test.go", "ui", "web",
+		"group", "i18n", "mail", "member", "migration", "observability", "repository_boundary_test.go", "ui", "web",
 	}
 	allowedPackageDirectories = []string{
-		"auth", "durablefile", "faq", "group", "i18n", "member", "migration", "observability", "ui", "web",
+		"auth", "durablefile", "faq", "group", "i18n", "mail", "member", "migration", "observability", "ui", "web",
 	}
 	allowedDirectModules = []string{
 		"filippo.io/csrf",
@@ -34,6 +34,8 @@ var (
 		"github.com/magiconair/properties",
 		"github.com/natefinch/atomic",
 		"github.com/pquerna/otp",
+		"github.com/sony/gobreaker/v2",
+		"github.com/wneessen/go-mail",
 		"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc",
 		"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp",
 		"go.opentelemetry.io/otel",
